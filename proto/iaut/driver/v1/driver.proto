@@ -1,0 +1,245 @@
+syntax = "proto3";
+
+package iaut.driver.v1;
+
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/Vinggui/iaut/api/gen/iaut/driver/v1;driverv1";
+
+// Driver is implemented by every driver process; the kernel is the client.
+// Drivers listen on a unix socket (or mTLS TCP) passed by the kernel.
+service Driver {
+  // Init is the first call: version negotiation and manifest exchange.
+  rpc Init(InitRequest) returns (InitResponse);
+  rpc Health(HealthRequest) returns (HealthResponse);
+  // Discover lists the devices currently known to the driver.
+  rpc Discover(DiscoverRequest) returns (DiscoverResponse);
+  rpc Command(CommandRequest) returns (CommandResponse);
+  // Subscribe streams device events (state changes, telemetry, media refs).
+  rpc Subscribe(SubscribeRequest) returns (stream Event);
+  // Optional. Unimplemented means this driver has no configuration UI.
+  rpc GetConfiguration(GetConfigurationRequest) returns (Configuration);
+  rpc ApplyConfiguration(ApplyConfigurationRequest) returns (ApplyConfigurationResponse);
+  // PrepareBackup lets a driver flush/export its own state.
+  rpc PrepareBackup(PrepareBackupRequest) returns (PrepareBackupResponse);
+  // Shutdown starts the driver's close cycle; it must return before the deadline.
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+}
+
+message InitRequest {
+  string kernel_api_version = 1;
+  string driver_id = 2;
+  string data_dir = 3;
+  map<string, string> config = 4;
+  // A separate persistent SQLite database for this driver instance.
+  string database_path = 5;
+}
+
+message InitResponse {
+  bool ok = 1;
+  string error = 2;
+  Manifest manifest = 3;
+}
+
+message Manifest {
+  string name = 1;
+  string version = 2;
+  string api_version = 3;
+  string publisher = 4;
+  repeated Permission permissions = 5;
+  repeated Capability capabilities = 6;
+  // Unspecified (including older drivers) means no configuration interface.
+  Configuration.Mode configuration_mode = 7;
+}
+
+enum Permission {
+  PERMISSION_UNSPECIFIED = 0;
+  PERMISSION_NETWORK = 1;
+  PERMISSION_LOCAL_DEVICES = 2;
+  PERMISSION_CAMERA = 3;
+  PERMISSION_MICROPHONE = 4;
+  PERMISSION_SPEAKER = 5;
+  PERMISSION_FILESYSTEM = 6;
+}
+
+enum Capability {
+  CAPABILITY_UNSPECIFIED = 0;
+  CAPABILITY_DISCOVERY = 1;
+  CAPABILITY_BACKUP = 2;
+  CAPABILITY_AUDIO_IN = 3;
+  CAPABILITY_AUDIO_OUT = 4;
+  CAPABILITY_VIDEO = 5;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_STARTING = 1;
+    STATUS_READY = 2;
+    STATUS_DEGRADED = 3;
+    STATUS_FAILING = 4;
+  }
+  Status status = 1;
+  string detail = 2;
+}
+
+message DiscoverRequest {}
+
+message DiscoverResponse {
+  repeated Device devices = 1;
+}
+
+message Device {
+  string id = 1;
+  string name = 2;
+  string icon = 3;
+  string address = 4;
+  // Entity-style description (e.g. light, switch, climate, sensor, camera).
+  string domain = 5;
+  repeated IO inputs = 6;
+  repeated IO outputs = 7;
+  // Physical identifiers shared across integrations. Do not use driver-local IDs.
+  repeated DeviceIdentifier identifiers = 8;
+}
+
+message DeviceIdentifier {
+  // "mac", "serial:<manufacturer>", or "id:<globally-scoped-namespace>".
+  string type = 1;
+  string value = 2;
+}
+
+message IO {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    TYPE_TEXT = 1;
+    TYPE_INT = 2;
+    TYPE_DOUBLE = 3;
+    TYPE_BUTTON = 4;
+    TYPE_TOGGLE = 5;
+    TYPE_SLIDER = 6;
+    TYPE_COLOR = 7;
+    TYPE_IMAGE = 8;
+    TYPE_STREAM = 9;
+  }
+  string id = 1;
+  string name = 2;
+  Type type = 3;
+  string value = 4;
+  repeated string ranges = 5;
+  // Suggested AI actuation policy. Unspecified/unknown levels require confirmation.
+  enum AiSecurityLevel {
+    AI_SECURITY_LEVEL_UNSPECIFIED = 0;
+    AI_SECURITY_LEVEL_LOW = 1;
+    AI_SECURITY_LEVEL_MEDIUM = 2;
+    AI_SECURITY_LEVEL_HIGH = 3;
+  }
+  AiSecurityLevel ai_security_level = 6;
+  // Optional minimum gap for timed AI writes; zero uses the kernel's 500 ms minimum.
+  // Eligibility requires Low AI security. Commands must complete synchronously.
+  uint32 ai_sequence_min_gap_ms = 7;
+}
+
+message CommandRequest {
+  string command_id = 1;
+  string device_id = 2;
+  string io_id = 3;
+  string value = 4;
+  string user = 5;
+}
+
+message CommandResponse {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_ACCEPTED = 1;
+    STATUS_DONE = 2;
+    STATUS_FAILED = 3;
+  }
+  string command_id = 1;
+  Status status = 2;
+  string error = 3;
+}
+
+message SubscribeRequest {}
+
+message GetConfigurationRequest {}
+
+message Configuration {
+  enum Mode {
+    MODE_UNSPECIFIED = 0;
+    MODE_NONE = 1;
+    MODE_FORM = 2;
+    MODE_WEBPAGE = 3;
+  }
+  Mode mode = 1;
+  string title = 2;
+  string description = 3;
+  repeated ConfigurationField fields = 4;
+  // An independently hosted HTTP(S) page. IAUT does not pass its credentials.
+  string webpage_url = 5;
+}
+
+message ConfigurationField {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    TYPE_TEXT = 1;
+    TYPE_PASSWORD = 2;
+    TYPE_NUMBER = 3;
+    TYPE_CHECKBOX = 4;
+    TYPE_SELECT = 5;
+  }
+  string key = 1;
+  string label = 2;
+  string description = 3;
+  Type type = 4;
+  bool required = 5;
+  // Current value, except passwords which must never be returned.
+  google.protobuf.Value value = 6;
+  repeated string options = 7;
+}
+
+message ApplyConfigurationRequest {
+  google.protobuf.Struct values = 1;
+}
+
+message ApplyConfigurationResponse {
+  bool ok = 1;
+  string error = 2;
+}
+
+message Event {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_STATE = 1;
+    KIND_DEVICE_ADDED = 2;
+    KIND_DEVICE_REMOVED = 3;
+    KIND_MOTION = 4;
+    KIND_LOG = 5;
+  }
+  Kind kind = 1;
+  string device_id = 2;
+  string io_id = 3;
+  string value = 4;
+  int64 unix_ms = 5;
+  Device device = 6;
+}
+
+message PrepareBackupRequest {
+  string target_dir = 1;
+}
+
+message PrepareBackupResponse {
+  bool ok = 1;
+  string error = 2;
+}
+
+message ShutdownRequest {
+  string reason = 1;
+  int64 deadline_unix_ms = 2;
+}
+
+message ShutdownResponse {
+  bool ok = 1;
+  string error = 2;
+}
