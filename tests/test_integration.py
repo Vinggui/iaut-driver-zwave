@@ -125,6 +125,9 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             path = str(Path(directory) / "driver.sqlite3")
             driver = ZWaveDriver()
             self.assertTrue((await driver.Init(pb.InitRequest(kernel_api_version="v1", database_path=path), None)).ok)
+            self.assertEqual((await driver.GetConfiguration(pb.GetConfigurationRequest(), None)).local_portal_port, 8091)
+            driver.server_url = "wss://zwave.example.test:3000"
+            self.assertEqual((await driver.GetConfiguration(pb.GetConfigurationRequest(), None)).local_portal_port, 0)
             values = Struct()
             values.update({"server_url": "ws://localhost:3001"})
             self.assertTrue((await driver.ApplyConfiguration(pb.ApplyConfigurationRequest(values=values), None)).ok)

@@ -25,6 +25,13 @@ from .mapping import door_lock_target, lock_device, node_value, secure_lock, sen
 LOG = logging.getLogger(__name__)
 
 
+def is_loopback_host(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host.lower() == "localhost"
+
+
 def validate_server_url(value: str) -> str:
     if not value or len(value) > 2048:
         raise ValueError("a Z-Wave JS server URL is required")
@@ -37,11 +44,7 @@ def validate_server_url(value: str) -> str:
             or parsed.password is not None or parsed.query or parsed.fragment or port == 0):
         raise ValueError("use a ws or wss URL without credentials, query, or fragment")
     if parsed.scheme == "ws":
-        try:
-            loopback = ipaddress.ip_address(parsed.hostname).is_loopback
-        except ValueError:
-            loopback = parsed.hostname.lower() == "localhost"
-        if not loopback:
+        if not is_loopback_host(parsed.hostname):
             raise ValueError("unencrypted WebSocket connections are allowed only on localhost")
     return value
 
@@ -121,7 +124,8 @@ class ZWaveDriver(rpc.DriverServicer):
     async def GetConfiguration(self, request: pb.GetConfigurationRequest, context: grpc.aio.ServicerContext) -> pb.Configuration:
         if self.database is None:
             await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "configuration is unavailable")
-        return pb.Configuration(mode=pb.Configuration.MODE_FORM, title="Z-Wave JS connection", fields=[
+        portal_port = 8091 if is_loopback_host(urlsplit(self.server_url).hostname or "") else 0
+        return pb.Configuration(mode=pb.Configuration.MODE_FORM, title="Z-Wave JS connection", local_portal_port=portal_port, fields=[
             pb.ConfigurationField(key="server_url", label="Z-Wave JS WebSocket URL", type=pb.ConfigurationField.TYPE_TEXT,
                                   description="Use localhost for ws://; remote connections require wss://.",
                                   required=True, value=StructValue(string_value=self.server_url)),

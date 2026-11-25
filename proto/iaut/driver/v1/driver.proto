@@ -178,6 +178,9 @@ message Configuration {
   repeated ConfigurationField fields = 4;
   // An independently hosted HTTP(S) page. IAUT does not pass its credentials.
   string webpage_url = 5;
+  // Optional HTTP portal on the same host as IAUT, for direct local access.
+  // Zero means no portal; valid ports are 1..65535. Not a proxy.
+  uint32 local_portal_port = 6;
 }
 
 message ConfigurationField {

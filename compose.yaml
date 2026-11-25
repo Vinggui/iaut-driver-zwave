@@ -3,15 +3,26 @@ services:
     image: zwavejs/zwave-js-ui:11.27.0
     restart: unless-stopped
     stop_signal: SIGINT
+    network_mode: host
     environment:
       SESSION_SECRET: ${ZWAVE_UI_SESSION_SECRET:?Set a private ZWAVE_UI_SESSION_SECRET}
-    ports:
-      - "127.0.0.1:8091:8091"
-      - "127.0.0.1:3000:3000"
+      HOST: 127.0.0.1
+      ZWAVE_EXTERNAL_SETTINGS: /etc/iaut-zwave/network.json
+    entrypoint: ["sh", "-ec"]
+    command:
+      - >-
+        node -e 'const s = JSON.parse(require("fs").readFileSync(process.env.ZWAVE_EXTERNAL_SETTINGS, "utf8")); if (s.serverHost !== "127.0.0.1" || s.serverPort !== 3000) throw new Error("Z-Wave server must bind to 127.0.0.1:3000")';
+        exec node server/bin/www
     devices:
       - "${ZWAVE_SERIAL_DEVICE:?Set ZWAVE_SERIAL_DEVICE to the controller's by-id path}:/dev/zwave"
     volumes:
       - zwave-data:/usr/src/app/store
+      - type: bind
+        source: ./zwave-network.json
+        target: /etc/iaut-zwave/network.json
+        read_only: true
+        bind:
+          create_host_path: false
 
 volumes:
   zwave-data:

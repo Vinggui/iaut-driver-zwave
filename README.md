@@ -44,17 +44,37 @@ in your own terminal and start it:
 
 ```sh
 export ZWAVE_SERIAL_DEVICE=/dev/serial/by-id/REPLACE_WITH_YOUR_ADAPTER
-export ZWAVE_UI_SESSION_SECRET="$(openssl rand -hex 32)"
+export ZWAVE_UI_SESSION_SECRET=REPLACE_WITH_YOUR_PRIVATE_PERSISTENT_SECRET
 docker compose up -d
 ```
 
-Keep the session secret private. The Compose file binds the web UI and the
-unauthenticated Z-Wave JS WebSocket only to the local machine. Access the UI at
-`http://127.0.0.1:8091` locally, or use SSH port forwarding from another
-machine. Do not expose port 3000 to the Internet or an untrusted network: anyone
-who can reach the WebSocket can control devices, including locks. Protect the
-UI with its own authentication as well. If IAUT runs inside a container, its
-loopback interface is separate; arrange a protected TLS connection instead.
+Generate a strong session secret once (for example with `openssl rand -hex 32`),
+store it privately, and reuse it across starts. Do not commit or share it.
+Compose uses Linux host networking, avoiding Docker bridge port forwarding on
+WSL mirrored networking. The UI listens on `127.0.0.1:8091` by default; protect
+it with its own authentication. To allow LAN access, set `HOST` to `0.0.0.0`
+in Compose and configure appropriate firewall rules. The unauthenticated Z-Wave JS WebSocket is
+explicitly bound to `127.0.0.1:3000` by the read-only `zwave-network.json`;
+startup refuses to run if that file is missing or does not specify loopback.
+Only trusted administrators should have access to the UI and its settings.
+The host and port are managed by the external file; don't change or remove them
+through the UI or its API, including when restarting the gateway.
+With host networking, any other listeners enabled in the UI can also be exposed
+directly on the host. Do not expose port 3000 to the Internet or an untrusted
+network: anyone who can reach it can control devices, including locks.
+
+Access the UI at `http://127.0.0.1:8091` on the host. A browser on another
+device needs the UI to listen on a LAN-reachable address. WSL's host network is its Linux network
+namespace; Windows or LAN access still depends on WSL networking and firewalls.
+If IAUT runs inside a different container, its loopback interface is separate;
+arrange a protected TLS connection instead.
+
+To migrate an existing Compose installation, stop the temporary proxy, recreate
+the service with `docker compose up -d`, and set the IAUT driver URL back to
+`ws://127.0.0.1:3000` under **Drivers → Configure**. Recreating the service
+briefly interrupts Z-Wave; do not use `docker compose down -v`, which deletes
+the sensitive Z-Wave data volume. Keep the same session secret and serial-device
+settings. If WSL was restarted, reattach the USB adapter if necessary.
 
 In Z-Wave JS UI:
 
@@ -104,6 +124,13 @@ Configure**; the saved value overrides the boot-time value. `ws://` is allowed
 only for loopback addresses. Remote endpoints require `wss://` and appropriate
 network access controls; TLS alone does not add authentication. The Z-Wave JS
 server must be reachable directly by this driver, not through an IAUT browser.
+
+For a loopback Z-Wave JS server URL, on a local IAUT connection,
+**Drivers → Configure → Open driver portal** links
+to port 8091 on the IAUT host. This is a direct HTTP link, not an IAUT proxy:
+the portal needs its own authentication and the browser must be able to reach
+it. Do not expose the UI to the LAN without securing it; never expose the
+unauthenticated Z-Wave JS WebSocket to the LAN.
 
 ## Development
 
