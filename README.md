@@ -99,12 +99,17 @@ and [Home Assistant Z-Wave guide](https://www.home-assistant.io/integrations/zwa
 
 ## Install in IAUT
 
-Requires Python 3.12 or newer on the IAUT host:
+Requires Python 3.12 or newer and [uv](https://docs.astral.sh/uv/getting-started/installation/)
+on the IAUT host:
 
 ```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install .
+uv sync --locked
 ```
+
+This installs the driver into its own `.venv` using `uv.lock`. If the driver is
+already running, stop IAUT before syncing its existing environment. `uv sync`
+may remove packages not in the lockfile; preserve the old environment first if
+you need to roll back. This does not change the separate Z-Wave JS container.
 
 Add this entry to the existing `drivers` array in the IAUT configuration,
 adjusting the absolute executable path:
@@ -135,7 +140,7 @@ unauthenticated Z-Wave JS WebSocket to the LAN.
 ## Development
 
 ```sh
-.venv/bin/python -m pip install -e '.[dev]'
+uv sync --locked --extra dev
 .venv/bin/python -m unittest discover -s tests -v
 PATH="$PWD/.venv/bin:$PATH" /path/to/iaut/bin/iaut-driver-check \
   -driver "$PWD/tests/fake_driver.py" -device zwave-12345678-7 -io switch -value on
