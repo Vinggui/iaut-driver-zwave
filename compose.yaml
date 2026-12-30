@@ -8,14 +8,23 @@ services:
       SESSION_SECRET: ${ZWAVE_UI_SESSION_SECRET:?Set a private ZWAVE_UI_SESSION_SECRET}
       HOST: 127.0.0.1
       ZWAVE_EXTERNAL_SETTINGS: /etc/iaut-zwave/network.json
+      ZWAVE_SERIAL_DEVICE: "${ZWAVE_SERIAL_DEVICE:?Set ZWAVE_SERIAL_DEVICE to the controller's by-id path}"
     entrypoint: ["sh", "-ec"]
     command:
       - >-
         node -e 'const s = JSON.parse(require("fs").readFileSync(process.env.ZWAVE_EXTERNAL_SETTINGS, "utf8")); if (s.serverHost !== "127.0.0.1" || s.serverPort !== 3000) throw new Error("Z-Wave server must bind to 127.0.0.1:3000")';
+        [ -L /dev/zwave ] || ln -s "/host-dev/$${ZWAVE_SERIAL_DEVICE#/dev/}" /dev/zwave;
         exec node server/bin/www
-    devices:
-      - "${ZWAVE_SERIAL_DEVICE:?Set ZWAVE_SERIAL_DEVICE to the controller's by-id path}:/dev/zwave"
+    # Follow the controller across unplugging, USB pass-through and reboots instead of
+    # failing to start while it is absent. Only USB serial devices can be opened.
+    device_cgroup_rules:
+      - "c 188:* rmw" # ttyUSB*
+      - "c 166:* rmw" # ttyACM*
     volumes:
+      - type: bind
+        source: /dev
+        target: /host-dev
+        read_only: true
       - zwave-data:/usr/src/app/store
       - type: bind
         source: ./zwave-network.json

@@ -21,6 +21,10 @@ services:
     # The Z-Wave JS server listens only on the host's loopback interface.
     network_mode: host
     read_only: true
+    environment:
+      # Optional: lets IAUT backups include the Z-Wave security keys and settings.
+      ZWAVE_UI_USERNAME: "${ZWAVE_UI_USERNAME:-admin}"
+      ZWAVE_UI_PASSWORD: "${ZWAVE_UI_PASSWORD:-}"
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     volumes:

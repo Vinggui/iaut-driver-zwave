@@ -74,7 +74,9 @@ the service with `docker compose up -d`, and set the IAUT driver URL back to
 `ws://127.0.0.1:3000` under **Drivers → Configure**. Recreating the service
 briefly interrupts Z-Wave; do not use `docker compose down -v`, which deletes
 the sensitive Z-Wave data volume. Keep the same session secret and serial-device
-settings. If WSL was restarted, reattach the USB adapter if necessary.
+settings. The container follows the adapter when it is unplugged, reattached or
+missing at startup. On WSL, USB pass-through itself must be re-established after
+a restart, for example with `usbipd attach` in a Windows sign-in script.
 
 In Z-Wave JS UI:
 
@@ -83,7 +85,7 @@ In Z-Wave JS UI:
 2. Set up unique S0 and all S2 network security keys for a **new** network, or
    restore your existing keys for an existing network. Keep secure backups of
    the keys and controller NVM. The Docker volume contains sensitive data; do
-   not delete it as a routine cleanup. IAUT backups do not include it.
+   not delete it as a routine cleanup. See [Backup and restore](#backup-and-restore).
 3. Enable **WS Server** under **Home Assistant** settings. The default local
    endpoint is `ws://127.0.0.1:3000`.
 4. Include each device using the Z-Wave JS UI inclusion workflow and the
@@ -159,6 +161,37 @@ to port 8091 on the IAUT host. This is a direct HTTP link, not an IAUT proxy:
 the portal needs its own authentication and the browser must be able to reach
 it. Do not expose the UI to the LAN without securing it; never expose the
 unauthenticated Z-Wave JS WebSocket to the LAN.
+
+## Backup and restore
+
+Give the driver a Z-Wave JS UI login and IAUT's own backups include the Z-Wave
+network. Set these in the driver's environment (for Compose, in IAUT's private
+environment file): `ZWAVE_UI_PASSWORD`, plus `ZWAVE_UI_USERNAME` (default `admin`)
+and `ZWAVE_UI_URL` (default `http://127.0.0.1:8091`) if they differ. Without a
+password the driver does not offer backups.
+
+Each IAUT backup then has a `zwave` directory containing:
+
+- `zwave-js-ui-store.zip`: security keys, settings, UI users and device data.
+- `controller-nvm.bin`: a copy of the controller's memory, needed only to replace
+  a broken controller. Reading it briefly turns the radio off, so it is refreshed
+  only when devices are added or removed.
+
+The driver also saves a copy after connecting, when devices change, and daily, and
+uses it if Z-Wave JS UI is already stopped. **These files contain the security keys
+in plain text.** Keep backups private and store a copy on another machine.
+
+To restore into a new or damaged Z-Wave JS UI that uses the same controller, start
+it, then run this in the driver's environment. It overwrites the current keys and
+settings; a login is needed only if the new installation already requires one:
+
+```sh
+docker compose exec -T zwave /opt/zwave/.venv/bin/iaut-zwave-restore - --yes < zwave-js-ui-store.zip
+```
+
+Restart Z-Wave JS UI afterwards. The restored UI login replaces the current one. To
+move to a replacement controller, also restore `controller-nvm.bin` with the NVM
+restore in Z-Wave JS UI; this step has not been tested with this driver.
 
 ## Development
 

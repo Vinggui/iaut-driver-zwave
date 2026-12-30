@@ -8,6 +8,7 @@ import logging
 import sqlite3
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -20,9 +21,12 @@ from zwave_js_server.model.node import Node
 from iaut.driver.v1 import driver_pb2 as pb
 from iaut.driver.v1 import driver_pb2_grpc as rpc
 
+from .backup import BackupError, NetworkBackup, PortalClient
 from .mapping import door_lock_target, lock_device, node_value, secure_lock, sensor_device, switch_device
 
 LOG = logging.getLogger(__name__)
+BACKUP_INTERVAL = 24 * 60 * 60
+BACKUP_SETTLE = 120  # let an inclusion and its interview finish first
 
 
 def is_loopback_host(host: str) -> bool:
@@ -72,6 +76,9 @@ class ZWaveDriver(rpc.DriverServicer):
         self.client_factory = Client
         self.initialized = False
         self.closing = False
+        self.backup: NetworkBackup | None = None
+        self.backup_task: asyncio.Task | None = None
+        self.backup_due = asyncio.Event()
 
     async def Init(self, request: pb.InitRequest, context: grpc.aio.ServicerContext) -> pb.InitResponse:
         if self.initialized:
@@ -91,6 +98,9 @@ class ZWaveDriver(rpc.DriverServicer):
                 if saved is not None:
                     url = saved[0]
             self.server_url = validate_server_url(url)
+            portal = PortalClient.from_environment()
+            if portal is not None and request.data_dir:
+                self.backup = NetworkBackup(Path(request.data_dir) / "backup", portal)
         except (ValueError, sqlite3.Error) as exc:
             if database is not None:
                 database.close()
@@ -98,9 +108,13 @@ class ZWaveDriver(rpc.DriverServicer):
         self.database = database
         self.initialized = True
         self.task = asyncio.create_task(self._connection_loop())
+        capabilities = [pb.CAPABILITY_DISCOVERY]
+        if self.backup is not None:
+            capabilities.append(pb.CAPABILITY_BACKUP)
+            self.backup_task = asyncio.create_task(self._backup_loop())
         return pb.InitResponse(ok=True, manifest=pb.Manifest(
             name="Z-Wave JS", version="0.1.0", api_version="v1", publisher="IAUT",
-            permissions=[pb.PERMISSION_NETWORK], capabilities=[pb.CAPABILITY_DISCOVERY],
+            permissions=[pb.PERMISSION_NETWORK], capabilities=capabilities,
             configuration_mode=pb.Configuration.MODE_FORM if database is not None else pb.Configuration.MODE_NONE,
         ))
 
@@ -158,7 +172,10 @@ class ZWaveDriver(rpc.DriverServicer):
         self.controller_listeners = [
             controller.on("node added", lambda event: self._attach_node(event["node"])),
             controller.on("node removed", lambda event: self._remove_node(event["node"])),
+            controller.on("node added", lambda event: self.backup_due.set()),
+            controller.on("node removed", lambda event: self.backup_due.set()),
         ]
+        self.backup_due.set()
         for node in controller.nodes.values():
             self._attach_node(node)
 
@@ -219,6 +236,48 @@ class ZWaveDriver(rpc.DriverServicer):
                 except asyncio.TimeoutError:
                     pass
 
+    async def _backup_loop(self) -> None:
+        """Refresh the saved copy after connecting, when devices change, and daily."""
+        while True:
+            try:
+                await asyncio.wait_for(self.backup_due.wait(), BACKUP_INTERVAL)
+            except asyncio.TimeoutError:
+                pass
+            while self.backup_due.is_set():
+                self.backup_due.clear()
+                await asyncio.sleep(BACKUP_SETTLE)
+            await self._refresh_backup()
+
+    async def _refresh_backup(self) -> None:
+        try:
+            await self.backup.refresh_store()
+        except (BackupError, OSError) as exc:
+            LOG.warning("Z-Wave backup not refreshed: %s", exc)
+        if self.client is None or not self.client.connected or self.client.driver is None:
+            return
+        controller = self.client.driver.controller
+        nodes = sorted(controller.nodes)
+        # Reading the controller memory briefly turns the radio off: only do it when needed.
+        if not isinstance(controller.home_id, int) or self.backup.nvm_is_current(controller.home_id, nodes):
+            return
+        try:
+            data = await asyncio.wait_for(controller.async_backup_nvm_raw(), 180)
+            self.backup.save_nvm(controller.home_id, nodes, data)
+            LOG.info("Saved a copy of the Z-Wave controller memory")
+        except Exception as exc:
+            LOG.warning("Z-Wave controller memory not saved (%s)", type(exc).__name__)
+
+    async def PrepareBackup(self, request: pb.PrepareBackupRequest, context: grpc.aio.ServicerContext) -> pb.PrepareBackupResponse:
+        if self.backup is None:
+            return pb.PrepareBackupResponse(ok=False, error="Z-Wave JS UI login for backups is not configured")
+        try:
+            await self.backup.export(Path(request.target_dir))
+        except BackupError as exc:
+            return pb.PrepareBackupResponse(ok=False, error=str(exc))
+        except OSError:
+            return pb.PrepareBackupResponse(ok=False, error="could not write the Z-Wave backup")
+        return pb.PrepareBackupResponse(ok=True)
+
     async def Shutdown(self, request: pb.ShutdownRequest, context: grpc.aio.ServicerContext) -> pb.ShutdownResponse:
         await self.close()
         self.stopped.set()
@@ -228,9 +287,10 @@ class ZWaveDriver(rpc.DriverServicer):
         if self.closing:
             return
         self.closing = True
-        if self.task is not None:
-            self.task.cancel()
-            await asyncio.gather(self.task, return_exceptions=True)
+        for task in (self.backup_task, self.task):
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
         self._clear_controller()
         if self.database is not None:
             self.database.close()
