@@ -2,13 +2,13 @@
 
 An IAUT v1 driver connecting to a Z-Wave JS server using the same Python client
 used by Home Assistant. The radio is managed by Z-Wave JS, not directly by this
-driver. The SONOFF Z-Wave 800 Dongle Plus (Dongle-PZG23) is a Z-Wave USB
-controller; it is not a Zigbee or Thread adapter.
+driver, so any controller supported by Z-Wave JS can be used. Zigbee and Thread
+adapters are not Z-Wave controllers.
 
-This is an initial implementation, tested against simulated Z-Wave JS and gRPC
-servers, **not with the physical dongle or a Schlage lock**. Schlage's Z-Wave
-models may work; Wi-Fi-only Schlage models do not use Z-Wave. Check the exact
-model, frequency region, and Z-Wave JS device database before pairing.
+This is an initial implementation, tested with Z-Wave JS UI and a simulated
+controller, lock, switch and sensor, **not with physical hardware**. Check that
+your devices use Z-Wave, match your controller's frequency region, and are
+listed in the Z-Wave JS device database before pairing.
 
 ## Supported devices
 
@@ -66,8 +66,8 @@ network: anyone who can reach it can control devices, including locks.
 Access the UI at `http://127.0.0.1:8091` on the host. A browser on another
 device needs the UI to listen on a LAN-reachable address. WSL's host network is its Linux network
 namespace; Windows or LAN access still depends on WSL networking and firewalls.
-If IAUT runs inside a different container, its loopback interface is separate;
-arrange a protected TLS connection instead.
+If IAUT runs in Docker Compose, run this driver as the host-networked sidecar
+described below; it reaches the loopback-only server without exposing it.
 
 To migrate an existing Compose installation, stop the temporary proxy, recreate
 the service with `docker compose up -d`, and set the IAUT driver URL back to
@@ -79,15 +79,15 @@ settings. If WSL was restarted, reattach the USB adapter if necessary.
 In Z-Wave JS UI:
 
 1. Select `/dev/zwave` as the serial port, and choose the correct RF region for
-   the adapter and lock. Use the supplied USB extension cable to reduce interference.
+   the adapter and devices. A USB extension cable can reduce interference.
 2. Set up unique S0 and all S2 network security keys for a **new** network, or
    restore your existing keys for an existing network. Keep secure backups of
    the keys and controller NVM. The Docker volume contains sensitive data; do
    not delete it as a routine cleanup. IAUT backups do not include it.
 3. Enable **WS Server** under **Home Assistant** settings. The default local
    endpoint is `ws://127.0.0.1:3000`.
-4. Include the Schlage lock using the Z-Wave JS UI inclusion workflow and the
-   lock's own instructions. For S2, verify the device's DSK/PIN and grant the
+4. Include each device using the Z-Wave JS UI inclusion workflow and the
+   device's own instructions. For S2, verify the device's DSK/PIN and grant the
    appropriate requested security class. An existing pairing may need exclusion
    before joining a different controller. Never share DSKs or network keys.
 5. Wait for the interview to finish and verify the node's security in Z-Wave JS
@@ -97,7 +97,30 @@ In Z-Wave JS UI:
 For detailed setup and adapter guidance, see the [Z-Wave JS UI documentation](https://zwave-js.github.io/zwave-js-ui/)
 and [Home Assistant Z-Wave guide](https://www.home-assistant.io/integrations/zwave_js/).
 
-## Install in IAUT
+## Install beside a Docker Compose IAUT
+
+Use this when IAUT itself runs in Compose. The driver runs in its own container
+with host networking, so it can reach `ws://127.0.0.1:3000`, and talks to IAUT
+over a private shared Unix socket. From the IAUT directory, build the image:
+
+```sh
+docker compose -f compose.yaml -f ../iaut-driver-zwave/compose.iaut.yaml -f ../iaut-driver-zwave/compose.iaut-build.yaml build zwave
+```
+
+Set `IAUT_ZWAVE_SOURCE` if this repository is not the sibling shown above. Add
+this entry to the `drivers` array of the selected IAUT config:
+
+```json
+{ "id": "zwave", "runtime": "external", "socket": "/run/iaut-zwave/driver.sock", "enabled": true, "source": "local", "config": {"server_url": "ws://127.0.0.1:3000"} }
+```
+
+Copy `compose.iaut.yaml` to IAUT's `compose.override.yaml` if it does not exist;
+otherwise merge the two without overwriting existing entries, such as another
+driver's volumes. Then start IAUT with `up -d --wait`. The driver keeps retrying
+until the Z-Wave JS server is reachable. The `zwave-driver-data` volume holds only
+the saved server URL. Keep the shared socket private: it is unauthenticated.
+
+## Install in a native IAUT
 
 Requires Python 3.12 or newer and [uv](https://docs.astral.sh/uv/getting-started/installation/)
 on the IAUT host:
@@ -117,7 +140,7 @@ adjusting the absolute executable path:
 ```json
 {
   "id": "zwave",
-  "cmd": "/home/gladosvm/iaut-driver-zwave/.venv/bin/iaut-driver-zwave",
+  "cmd": "/absolute/path/to/iaut-driver-zwave/.venv/bin/iaut-driver-zwave",
   "enabled": true,
   "source": "local",
   "config": {"server_url": "ws://127.0.0.1:3000"}

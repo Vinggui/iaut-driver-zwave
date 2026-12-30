@@ -1,0 +1,33 @@
+services:
+  iaut:
+    depends_on:
+      zwave:
+        condition: service_started
+    volumes:
+      - type: volume
+        source: zwave-socket
+        target: /run/iaut-zwave
+        volume:
+          nocopy: true
+      - type: volume
+        source: zwave-driver-data
+        target: /var/lib/iaut/drivers/zwave
+        volume:
+          nocopy: true
+
+  zwave:
+    image: ${IAUT_ZWAVE_IMAGE:-iaut/zwave:local}
+    restart: unless-stopped
+    # The Z-Wave JS server listens only on the host's loopback interface.
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - zwave-socket:/run/iaut-zwave
+      - zwave-driver-data:/var/lib/iaut/drivers/zwave
+    stop_grace_period: 30s
+
+volumes:
+  zwave-socket:
+  zwave-driver-data:

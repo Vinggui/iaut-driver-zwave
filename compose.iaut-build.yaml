@@ -1,0 +1,4 @@
+services:
+  zwave:
+    build:
+      context: ${IAUT_ZWAVE_SOURCE:-../iaut-driver-zwave}

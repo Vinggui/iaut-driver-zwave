@@ -147,3 +147,28 @@ class DriverTests(unittest.IsolatedAsyncioTestCase):
         result = await self.driver.Command(pb.CommandRequest(device_id=self.key, io_id="unlock", value="press"), None)
         self.assertEqual(result.status, pb.CommandResponse.STATUS_FAILED)
         self.node.async_set_value.assert_not_awaited()
+
+    async def test_repeated_connection_failures_are_logged_once(self):
+        attempts = 0
+
+        class DownClient:
+            def __init__(self, url, session):
+                pass
+
+            async def connect(self):
+                nonlocal attempts
+                attempts += 1
+                driver.reconnect.set()  # skip the retry delay
+                if attempts == 3:
+                    driver.closing = True
+                raise ConnectionError
+
+            async def disconnect(self):
+                pass
+
+        driver = ZWaveDriver()
+        driver.client_factory = DownClient
+        with self.assertLogs("iaut_zwave.driver", "WARNING") as logs:
+            await asyncio.wait_for(driver._connection_loop(), 5)
+        self.assertEqual(attempts, 3)
+        self.assertEqual(len(logs.output), 1)

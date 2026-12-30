@@ -170,6 +170,7 @@ class ZWaveDriver(rpc.DriverServicer):
             self._remove_node(node)
 
     async def _connection_loop(self) -> None:
+        last_failure = None
         while not self.closing:
             self.reconnect.clear()
             listen_task = None
@@ -187,6 +188,7 @@ class ZWaveDriver(rpc.DriverServicer):
                                                  return_when=asyncio.FIRST_COMPLETED)
                     if ready_task in done and ready.is_set() and not self.reconnect.is_set() and client.connected:
                         self.client = client
+                        last_failure = None
                         self._attach_controller()
                         self.initial_ready.set()
                         await asyncio.wait((listen_task, reconnect_task), return_when=asyncio.FIRST_COMPLETED)
@@ -195,7 +197,10 @@ class ZWaveDriver(rpc.DriverServicer):
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    LOG.warning("Z-Wave server connection failed (%s)", type(exc).__name__)
+                    failure = type(exc).__name__
+                    if failure != last_failure:  # retried every few seconds; do not flood the log
+                        LOG.warning("Z-Wave server connection failed (%s); retrying", failure)
+                    last_failure = failure
                 finally:
                     self._clear_controller()
                     self.client = None
