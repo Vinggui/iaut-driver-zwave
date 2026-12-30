@@ -20,10 +20,39 @@ service Driver {
   // Optional. Unimplemented means this driver has no configuration UI.
   rpc GetConfiguration(GetConfigurationRequest) returns (Configuration);
   rpc ApplyConfiguration(ApplyConfigurationRequest) returns (ApplyConfigurationResponse);
+  // Optional. Lists services independently of physical devices.
+  rpc DiscoverServices(DiscoverServicesRequest) returns (DiscoverServicesResponse);
+  // Optional private request/response interaction. Chat content must not be
+  // published as device state or logged by the kernel.
+  rpc Chat(ChatRequest) returns (ChatResponse);
   // PrepareBackup lets a driver flush/export its own state.
   rpc PrepareBackup(PrepareBackupRequest) returns (PrepareBackupResponse);
   // Shutdown starts the driver's close cycle; it must return before the deadline.
   rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+}
+
+message ChatRequest {
+  string service_id = 1;
+  string user = 2;
+  string message = 3;
+}
+
+message DiscoverServicesRequest {}
+
+message DiscoverServicesResponse {
+  repeated Service services = 1;
+}
+
+message Service {
+  string id = 1;
+  string name = 2;
+  string icon = 3;
+  // Supported interaction: "chat".
+  string kind = 4;
+}
+
+message ChatResponse {
+  string reply = 1;
 }
 
 message InitRequest {
@@ -69,6 +98,7 @@ enum Capability {
   CAPABILITY_AUDIO_IN = 3;
   CAPABILITY_AUDIO_OUT = 4;
   CAPABILITY_VIDEO = 5;
+  CAPABILITY_SERVICES = 6;
 }
 
 message HealthRequest {}
@@ -181,6 +211,10 @@ message Configuration {
   // Optional HTTP portal on the same host as IAUT, for direct local access.
   // Zero means no portal; valid ports are 1..65535. Not a proxy.
   uint32 local_portal_port = 6;
+  // Optional. The driver serves its own page as plain HTTP (and WebSocket) on the
+  // Unix socket "page.sock" in Init.data_dir. IAUT relays it to administrators,
+  // also remotely, so the page must not require its own sign-in.
+  bool relayed_page = 7;
 }
 
 message ConfigurationField {

@@ -25,13 +25,19 @@ services:
       # Optional: lets IAUT backups include the Z-Wave security keys and settings.
       ZWAVE_UI_USERNAME: "${ZWAVE_UI_USERNAME:-admin}"
       ZWAVE_UI_PASSWORD: "${ZWAVE_UI_PASSWORD:-}"
+      # Lets administrators open Z-Wave JS UI from IAUT, also remotely.
+      ZWAVE_UI_SOCKET: /run/zwave-ui/ui.sock
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     volumes:
       - zwave-socket:/run/iaut-zwave
       - zwave-driver-data:/var/lib/iaut/drivers/zwave
+      - zwave-ui:/run/zwave-ui:ro
     stop_grace_period: 30s
 
 volumes:
   zwave-socket:
   zwave-driver-data:
+  zwave-ui:
+    name: iaut-zwave-ui
+    external: true # created by the Z-Wave JS UI Compose file

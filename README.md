@@ -119,8 +119,9 @@ this entry to the `drivers` array of the selected IAUT config:
 Copy `compose.iaut.yaml` to IAUT's `compose.override.yaml` if it does not exist;
 otherwise merge the two without overwriting existing entries, such as another
 driver's volumes. Then start IAUT with `up -d --wait`. The driver keeps retrying
-until the Z-Wave JS server is reachable. The `zwave-driver-data` volume holds only
-the saved server URL. Keep the shared socket private: it is unauthenticated.
+until the Z-Wave JS server is reachable. The `zwave-driver-data` volume holds the
+saved server URL and, if enabled, the latest network backup with its keys. Keep
+the shared sockets private: they are unauthenticated.
 
 ## Install in a native IAUT
 
@@ -155,8 +156,23 @@ only for loopback addresses. Remote endpoints require `wss://` and appropriate
 network access controls; TLS alone does not add authentication. The Z-Wave JS
 server must be reachable directly by this driver, not through an IAUT browser.
 
-For a loopback Z-Wave JS server URL, on a local IAUT connection,
-**Drivers → Configure → Open driver portal** links
+### Z-Wave JS UI inside IAUT
+
+**Drivers → Configure → Open driver page** opens Z-Wave JS UI in its own window,
+at home or through IAUT's remote connection. Only IAUT administrators can open
+it, with their IAUT sign-in: the page can control locks and shows the security
+keys. Display preferences, such as the dark theme, last until the window closes.
+
+This needs a socket shared by both containers, which the included Compose files
+set up: Z-Wave JS UI listens on it without its own sign-in (`TRUSTED_API_LISTEN`),
+and `ZWAVE_UI_SOCKET` tells the driver where it is. Start the Z-Wave JS UI Compose
+project first; it creates the `iaut-zwave-ui` volume. If your Z-Wave JS UI runs
+differently, create that volume with `docker volume create iaut-zwave-ui`, mount it
+and set the same variable there, with 10001 as the process group. Only the driver
+should have access to the volume. Without `ZWAVE_UI_SOCKET` the button is not shown.
+
+Without this socket, for a loopback Z-Wave JS server URL on a local IAUT
+connection, **Drivers → Configure → Open driver portal** links
 to port 8091 on the IAUT host. This is a direct HTTP link, not an IAUT proxy:
 the portal needs its own authentication and the browser must be able to reach
 it. Do not expose the UI to the LAN without securing it; never expose the

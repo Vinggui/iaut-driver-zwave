@@ -4,7 +4,11 @@ services:
     restart: unless-stopped
     stop_signal: SIGINT
     network_mode: host
+    # IAUT's driver runs as group 10001 and may open the page socket below.
+    user: "0:10001"
     environment:
+      # Same pages without a sign-in, only on this socket. IAUT checks its own sign-in instead.
+      TRUSTED_API_LISTEN: /run/zwave-ui/ui.sock
       SESSION_SECRET: ${ZWAVE_UI_SESSION_SECRET:?Set a private ZWAVE_UI_SESSION_SECRET}
       HOST: 127.0.0.1
       ZWAVE_EXTERNAL_SETTINGS: /etc/iaut-zwave/network.json
@@ -26,6 +30,7 @@ services:
         target: /host-dev
         read_only: true
       - zwave-data:/usr/src/app/store
+      - zwave-ui:/run/zwave-ui
       - type: bind
         source: ./zwave-network.json
         target: /etc/iaut-zwave/network.json
@@ -35,3 +40,5 @@ services:
 
 volumes:
   zwave-data:
+  zwave-ui:
+    name: iaut-zwave-ui # shared with the driver

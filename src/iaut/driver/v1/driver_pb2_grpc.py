@@ -71,6 +71,16 @@ class DriverStub(object):
                 request_serializer=iaut_dot_driver_dot_v1_dot_driver__pb2.ApplyConfigurationRequest.SerializeToString,
                 response_deserializer=iaut_dot_driver_dot_v1_dot_driver__pb2.ApplyConfigurationResponse.FromString,
                 _registered_method=True)
+        self.DiscoverServices = channel.unary_unary(
+                '/iaut.driver.v1.Driver/DiscoverServices',
+                request_serializer=iaut_dot_driver_dot_v1_dot_driver__pb2.DiscoverServicesRequest.SerializeToString,
+                response_deserializer=iaut_dot_driver_dot_v1_dot_driver__pb2.DiscoverServicesResponse.FromString,
+                _registered_method=True)
+        self.Chat = channel.unary_unary(
+                '/iaut.driver.v1.Driver/Chat',
+                request_serializer=iaut_dot_driver_dot_v1_dot_driver__pb2.ChatRequest.SerializeToString,
+                response_deserializer=iaut_dot_driver_dot_v1_dot_driver__pb2.ChatResponse.FromString,
+                _registered_method=True)
         self.PrepareBackup = channel.unary_unary(
                 '/iaut.driver.v1.Driver/PrepareBackup',
                 request_serializer=iaut_dot_driver_dot_v1_dot_driver__pb2.PrepareBackupRequest.SerializeToString,
@@ -134,6 +144,21 @@ class DriverServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def DiscoverServices(self, request, context):
+        """Optional. Lists services independently of physical devices.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def Chat(self, request, context):
+        """Optional private request/response interaction. Chat content must not be
+        published as device state or logged by the kernel.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def PrepareBackup(self, request, context):
         """PrepareBackup lets a driver flush/export its own state.
         """
@@ -185,6 +210,16 @@ def add_DriverServicer_to_server(servicer, server):
                     servicer.ApplyConfiguration,
                     request_deserializer=iaut_dot_driver_dot_v1_dot_driver__pb2.ApplyConfigurationRequest.FromString,
                     response_serializer=iaut_dot_driver_dot_v1_dot_driver__pb2.ApplyConfigurationResponse.SerializeToString,
+            ),
+            'DiscoverServices': grpc.unary_unary_rpc_method_handler(
+                    servicer.DiscoverServices,
+                    request_deserializer=iaut_dot_driver_dot_v1_dot_driver__pb2.DiscoverServicesRequest.FromString,
+                    response_serializer=iaut_dot_driver_dot_v1_dot_driver__pb2.DiscoverServicesResponse.SerializeToString,
+            ),
+            'Chat': grpc.unary_unary_rpc_method_handler(
+                    servicer.Chat,
+                    request_deserializer=iaut_dot_driver_dot_v1_dot_driver__pb2.ChatRequest.FromString,
+                    response_serializer=iaut_dot_driver_dot_v1_dot_driver__pb2.ChatResponse.SerializeToString,
             ),
             'PrepareBackup': grpc.unary_unary_rpc_method_handler(
                     servicer.PrepareBackup,
@@ -388,6 +423,60 @@ class Driver(object):
             '/iaut.driver.v1.Driver/ApplyConfiguration',
             iaut_dot_driver_dot_v1_dot_driver__pb2.ApplyConfigurationRequest.SerializeToString,
             iaut_dot_driver_dot_v1_dot_driver__pb2.ApplyConfigurationResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DiscoverServices(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/iaut.driver.v1.Driver/DiscoverServices',
+            iaut_dot_driver_dot_v1_dot_driver__pb2.DiscoverServicesRequest.SerializeToString,
+            iaut_dot_driver_dot_v1_dot_driver__pb2.DiscoverServicesResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Chat(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/iaut.driver.v1.Driver/Chat',
+            iaut_dot_driver_dot_v1_dot_driver__pb2.ChatRequest.SerializeToString,
+            iaut_dot_driver_dot_v1_dot_driver__pb2.ChatResponse.FromString,
             options,
             channel_credentials,
             insecure,

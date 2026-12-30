@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
+import os
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from iaut.driver.v1 import driver_pb2_grpc as rpc
 
 from .backup import BackupError, NetworkBackup, PortalClient
 from .mapping import door_lock_target, lock_device, node_value, secure_lock, sensor_device, switch_device
+from .page import PAGE_SOCKET, PageRelay
 
 LOG = logging.getLogger(__name__)
 BACKUP_INTERVAL = 24 * 60 * 60
@@ -79,6 +81,7 @@ class ZWaveDriver(rpc.DriverServicer):
         self.backup: NetworkBackup | None = None
         self.backup_task: asyncio.Task | None = None
         self.backup_due = asyncio.Event()
+        self.page: PageRelay | None = None
 
     async def Init(self, request: pb.InitRequest, context: grpc.aio.ServicerContext) -> pb.InitResponse:
         if self.initialized:
@@ -105,6 +108,14 @@ class ZWaveDriver(rpc.DriverServicer):
             if database is not None:
                 database.close()
             return pb.InitResponse(ok=False, error=str(exc) if isinstance(exc, ValueError) else "could not load driver configuration")
+        ui_socket = os.environ.get("ZWAVE_UI_SOCKET", "")
+        if ui_socket and request.data_dir:
+            page = PageRelay(ui_socket, Path(request.data_dir) / PAGE_SOCKET)
+            try:
+                await page.start()
+                self.page = page
+            except OSError as exc:  # devices matter more than the page
+                LOG.warning("could not offer the Z-Wave JS UI page: %s", exc)
         self.database = database
         self.initialized = True
         self.task = asyncio.create_task(self._connection_loop())
@@ -139,7 +150,8 @@ class ZWaveDriver(rpc.DriverServicer):
         if self.database is None:
             await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "configuration is unavailable")
         portal_port = 8091 if is_loopback_host(urlsplit(self.server_url).hostname or "") else 0
-        return pb.Configuration(mode=pb.Configuration.MODE_FORM, title="Z-Wave JS connection", local_portal_port=portal_port, fields=[
+        return pb.Configuration(mode=pb.Configuration.MODE_FORM, title="Z-Wave JS connection", local_portal_port=portal_port,
+                                relayed_page=self.page is not None, fields=[
             pb.ConfigurationField(key="server_url", label="Z-Wave JS WebSocket URL", type=pb.ConfigurationField.TYPE_TEXT,
                                   description="Use localhost for ws://; remote connections require wss://.",
                                   required=True, value=StructValue(string_value=self.server_url)),
@@ -291,6 +303,9 @@ class ZWaveDriver(rpc.DriverServicer):
             if task is not None:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+        if self.page is not None:
+            await self.page.close()
+            self.page = None
         self._clear_controller()
         if self.database is not None:
             self.database.close()
