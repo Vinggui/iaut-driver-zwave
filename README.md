@@ -222,3 +222,7 @@ The checker command uses the included in-memory simulator. **Do not run the
 checker against a real lock or switch**: it sends a real command and does not
 restore the previous state. The protocol bindings are a snapshot of IAUT's v1
 driver protocol; regenerate them when updating the contract.
+
+## License
+
+[Apache 2.0](LICENSE), like IAUT.
